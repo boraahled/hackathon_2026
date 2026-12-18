@@ -1,0 +1,381 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Marine Guard — Coastal Surveillance &amp; Anti-IUU Operations</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght@400" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="js/tailwind.config.js"></script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body text-body-md min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- TOP COMMAND BAR -->
+  <header class="sticky top-0 z-30 bg-dark-surface-container-lowest border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+    <div class="flex items-center gap-gutter-md">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-8 h-8 rounded bg-dark-primary/15 border border-dark-primary/40 flex items-center justify-center text-dark-primary">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">radar</span>
+        </span>
+        <div>
+          <span class="font-headline text-title-md text-dark-on-surface tracking-tight block leading-none">MARINE GUARD</span>
+          <span class="font-mono text-mono-sm text-dark-on-surface-variant block mt-0.5">AGADIR COASTAL OPS · 30.42°N</span>
+        </div>
+      </div>
+
+      <!-- Primary Navigation Tabs -->
+      <nav aria-label="Main navigation" class="flex items-center gap-gutter-xs bg-dark-surface-container-low p-gutter-xs rounded border border-dark-outline-variant">
+        <button type="button" data-tab="map" class="nav-tab inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg bg-dark-primary text-dark-on-primary">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">map</span>
+          <span>Live Map</span>
+        </button>
+        <button type="button" data-tab="zones" class="nav-tab inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">layers</span>
+          <span>Protected Zones</span>
+        </button>
+        <button type="button" data-tab="history" class="nav-tab inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">monitoring</span>
+          <span>Vessels &amp; History</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Operational Controls & Backend Status -->
+    <div class="flex flex-wrap items-center gap-gutter-sm">
+      <span id="connection-badge" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-warning-container text-on-warning-container font-label text-label-sm">
+        <span class="w-2 h-2 rounded-full bg-warning"></span>
+        <span id="connection-label">Connecting...</span>
+      </span>
+
+      <button id="polling-toggle-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface font-mono text-mono-sm hover:bg-dark-surface-container-high">
+        <span id="polling-icon" class="material-symbols-outlined text-body-md text-nominal" aria-hidden="true">pause</span>
+        <span id="polling-label">LIVE (2.5s)</span>
+      </button>
+
+      <button id="open-sim-modal-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-dark-primary text-dark-on-primary font-label text-label-sm hover:opacity-90">
+        <span class="material-symbols-outlined text-body-md" aria-hidden="true">send</span>
+        <span>Simulate Tracking</span>
+      </button>
+
+      <button id="reset-alerts-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-critical-container text-on-critical-container font-label text-label-sm hover:opacity-90">
+        <span class="material-symbols-outlined text-body-md" aria-hidden="true">restart_alt</span>
+        <span>Reset Alerts</span>
+      </button>
+
+      <div id="utc-clock" class="font-mono text-mono-sm text-dark-primary bg-dark-surface-container-low border border-dark-outline-variant rounded px-gutter-sm py-gutter-xs tabular-nums">
+        --:--:-- UTC
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 flex flex-col">
+
+    <!-- VIEW 1: LIVE MAP + REAL-TIME ALERTS -->
+    <section id="view-map" class="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_380px] min-h-[700px]">
+      <!-- Interactive Maritime Map Area -->
+      <div class="relative flex flex-col bg-dark-surface-container-lowest overflow-hidden">
+        <!-- Map Sub-Toolbar -->
+        <div class="z-20 bg-dark-surface-container-low/95 border-b border-dark-outline-variant px-gutter-lg py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-lg font-mono text-mono-sm text-dark-on-surface-variant">
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="w-2.5 h-2.5 rounded-full bg-nominal"></span>
+              Vessels (<span id="hud-vessels-count" class="tabular-nums text-dark-on-surface">0</span>)
+            </span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="w-2.5 h-2.5 rounded-full bg-critical"></span>
+              Critical (<span id="hud-critical-count" class="tabular-nums text-dark-on-surface">0</span>)
+            </span>
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="w-2.5 h-2.5 rounded-full bg-dark-primary"></span>
+              Zones (<span id="hud-zones-count" class="tabular-nums text-dark-on-surface">0</span>)
+            </span>
+          </div>
+
+          <div class="flex items-center gap-gutter-md">
+            <label class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-on-surface-variant cursor-pointer">
+              <input id="layer-zones" type="checkbox" checked class="rounded-sm bg-dark-surface-container border-dark-outline text-dark-primary focus:ring-0">
+              <span>Protected Zones</span>
+            </label>
+            <label class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-on-surface-variant cursor-pointer">
+              <input id="layer-labels" type="checkbox" checked class="rounded-sm bg-dark-surface-container border-dark-outline text-dark-primary focus:ring-0">
+              <span>Vessel Labels</span>
+            </label>
+            <button id="refresh-now-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">refresh</span>
+              <span>Sync Now</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Canvas Container -->
+        <div id="map-container" class="relative flex-1 min-h-[560px] cursor-grab active:cursor-grabbing select-none">
+          <canvas id="marine-canvas" class="block w-full h-full"></canvas>
+
+          <!-- Zone Click Popover -->
+          <div id="zone-popover" hidden class="absolute z-20 w-72 bg-dark-surface-container-high border border-dark-outline-variant rounded-lg p-gutter-md shadow-xl flex flex-col gap-gutter-xs">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div>
+                <h3 id="zp-name" class="font-headline text-title-md text-dark-on-surface">Zone</h3>
+                <p id="zp-id" class="font-mono text-mono-sm text-dark-primary">ZONE-AGD-01</p>
+              </div>
+              <button id="close-zp-btn" type="button" aria-label="Close zone popover" class="text-dark-on-surface-variant hover:text-dark-on-surface">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+              </button>
+            </div>
+            <p id="zp-species" class="text-body-sm text-dark-on-surface-variant">Species: --</p>
+            <p id="zp-window" class="font-mono text-mono-sm text-dark-on-surface-variant">Active: --</p>
+            <p id="zp-speed" class="font-mono text-mono-sm text-dark-on-surface">Max Speed: -- kts</p>
+          </div>
+
+          <!-- Selected Vessel Inspector -->
+          <aside id="vessel-inspector" hidden class="absolute top-gutter-lg left-gutter-lg z-20 w-80 bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-md shadow-xl flex flex-col gap-gutter-sm">
+            <header class="flex items-start justify-between gap-gutter-sm border-b border-dark-outline-variant pb-gutter-sm">
+              <div>
+                <div class="flex items-center gap-gutter-xs">
+                  <h2 id="insp-vessel-id" class="font-headline text-title-md text-dark-on-surface">VSL-MA-204</h2>
+                  <span id="insp-severity-badge" class="px-gutter-xs py-0.5 rounded-sm bg-critical-container text-on-critical-container font-label text-label-sm">CRITICAL</span>
+                </div>
+                <p id="insp-timestamp" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums mt-0.5">--</p>
+              </div>
+              <button id="close-inspector-btn" type="button" aria-label="Close vessel inspector" class="text-dark-on-surface-variant hover:text-dark-on-surface">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+              </button>
+            </header>
+
+            <div class="grid grid-cols-2 gap-gutter-sm font-mono text-mono-sm tabular-nums">
+              <div class="bg-dark-surface-container-low rounded p-gutter-xs border border-dark-outline-variant">
+                <span class="block font-label text-label-sm text-dark-on-surface-variant">Speed</span>
+                <span id="insp-speed" class="text-dark-on-surface">-- kts</span>
+              </div>
+              <div class="bg-dark-surface-container-low rounded p-gutter-xs border border-dark-outline-variant">
+                <span class="block font-label text-label-sm text-dark-on-surface-variant">In Zone</span>
+                <span id="insp-in-zone" class="text-dark-on-surface">--</span>
+              </div>
+            </div>
+
+            <div class="text-body-sm text-dark-on-surface-variant">
+              <span class="font-semibold text-dark-on-surface">Coordinates: </span>
+              <span id="insp-coords" class="font-mono text-mono-sm tabular-nums">--</span>
+            </div>
+            <div class="text-body-sm text-dark-on-surface-variant">
+              <span class="font-semibold text-dark-on-surface">Zone ID: </span>
+              <span id="insp-zone-id" class="font-mono text-mono-sm text-dark-primary">--</span>
+            </div>
+          </aside>
+
+          <!-- Zoom Controls (Top Right) -->
+          <div class="absolute top-gutter-lg right-gutter-lg z-10 flex flex-col gap-gutter-xs">
+            <button id="zoom-in-btn" type="button" aria-label="Zoom in" class="w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:bg-dark-surface-bright flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+            </button>
+            <button id="zoom-out-btn" type="button" aria-label="Zoom out" class="w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:bg-dark-surface-bright flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">remove</span>
+            </button>
+            <button id="zoom-reset-btn" type="button" aria-label="Reset map view" class="w-9 h-9 rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:bg-dark-surface-bright flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">my_location</span>
+            </button>
+          </div>
+
+          <!-- Map Legend (Bottom Left) -->
+          <div class="absolute bottom-gutter-lg left-gutter-lg z-10 bg-dark-surface-container-low/95 border border-dark-outline-variant rounded-lg p-gutter-md flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Tactical Legend</span>
+            <div class="flex flex-wrap items-center gap-gutter-md font-body text-body-sm">
+              <span class="inline-flex items-center gap-gutter-xs text-dark-on-surface"><span class="w-2.5 h-2.5 rounded-full bg-nominal"></span> None (Nominal)</span>
+              <span class="inline-flex items-center gap-gutter-xs text-dark-on-surface"><span class="w-2.5 h-2.5 rounded-full bg-warning"></span> Low Severity</span>
+              <span class="inline-flex items-center gap-gutter-xs text-dark-on-surface"><span class="w-2.5 h-2.5 rounded-full bg-critical"></span> Critical Violation</span>
+              <span class="inline-flex items-center gap-gutter-xs text-dark-on-surface"><span class="w-3 h-2 rounded-sm bg-dark-primary/25 border border-dark-primary"></span> Protected Zone</span>
+            </div>
+          </div>
+
+          <!-- Cursor Coordinates (Bottom Right) -->
+          <div id="cursor-coords" class="absolute bottom-gutter-lg right-gutter-lg z-10 bg-dark-surface-container-low/95 border border-dark-outline-variant rounded px-gutter-sm py-gutter-xs font-mono text-mono-sm text-dark-primary tabular-nums">
+            30.4200, -9.7200
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT DOCK: REAL-TIME ALERTS -->
+      <aside class="bg-dark-surface-container-low border-l border-dark-outline-variant flex flex-col max-h-[820px]">
+        <div class="px-gutter-lg py-gutter-md border-b border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm">
+            <h2 class="font-headline text-headline-md text-dark-on-surface">Active Alerts</h2>
+            <span id="alerts-count-badge" class="inline-flex items-center justify-center min-w-6 h-6 px-gutter-xs rounded-full bg-critical text-on-critical font-mono text-mono-sm tabular-nums">0</span>
+          </div>
+          <span class="font-mono text-mono-sm text-dark-on-surface-variant">Agadir Sector</span>
+        </div>
+
+        <!-- Severity Filters -->
+        <div class="px-gutter-lg py-gutter-sm border-b border-dark-outline-variant flex items-center gap-gutter-xs">
+          <button type="button" data-alert-filter="all" class="alert-filter-btn px-gutter-sm py-gutter-xs rounded-sm bg-dark-primary text-dark-on-primary font-label text-label-sm">All</button>
+          <button type="button" data-alert-filter="critical" class="alert-filter-btn px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">Critical</button>
+          <button type="button" data-alert-filter="low" class="alert-filter-btn px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">Low</button>
+        </div>
+
+        <!-- Alerts Feed -->
+        <div id="alerts-feed" class="flex-1 overflow-y-auto p-gutter-md flex flex-col gap-gutter-md"></div>
+      </aside>
+    </section>
+
+    <!-- VIEW 2: PROTECTED ZONES -->
+    <section id="view-zones" hidden class="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-7xl w-full mx-auto">
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-dark-outline-variant pb-gutter-md">
+        <div>
+          <h1 class="font-headline text-headline-lg text-dark-on-surface">Protected Maritime Zones</h1>
+          <p class="text-body-md text-dark-on-surface-variant">Backend-synchronized zones (<span class="font-mono text-mono-sm text-dark-primary">GET /api/zones</span>) stored in <span class="font-mono text-mono-sm">[lat, lng]</span> order.</p>
+        </div>
+        <button id="export-geojson-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:opacity-90">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">data_object</span>
+          <span>Export GeoJSON ([lng, lat])</span>
+        </button>
+      </div>
+
+      <div id="zones-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg"></div>
+
+      <div id="geojson-preview-box" hidden class="bg-dark-surface-container-low border border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-title-md text-dark-on-surface">GeoJSON FeatureCollection (Coordinates flipped to [lng, lat] for GeoJSON RFC 7946)</h2>
+          <button id="close-geojson-btn" type="button" class="text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">Close</button>
+        </div>
+        <pre id="geojson-output" class="bg-dark-surface-container-lowest p-gutter-md rounded border border-dark-outline-variant font-mono text-mono-sm text-dark-primary overflow-x-auto max-h-72"></pre>
+      </div>
+    </section>
+
+    <!-- VIEW 3: VESSELS & HISTORY -->
+    <section id="view-history" hidden class="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-7xl w-full mx-auto">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg">
+        <div class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg">
+          <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Vessels Tracked</span>
+          <div id="kpi-vessels" class="font-headline text-headline-lg text-dark-on-surface tabular-nums mt-gutter-xs">0</div>
+        </div>
+        <div class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg">
+          <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Total Alerts</span>
+          <div id="kpi-alerts" class="font-headline text-headline-lg text-dark-on-surface tabular-nums mt-gutter-xs">0</div>
+        </div>
+        <div class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg">
+          <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Critical Alerts</span>
+          <div id="kpi-critical" class="font-headline text-headline-lg text-dark-error tabular-nums mt-gutter-xs">0</div>
+        </div>
+        <div class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-gutter-lg">
+          <span class="font-label text-label-sm text-dark-on-surface-variant uppercase">Protected Zones</span>
+          <div id="kpi-zones" class="font-headline text-headline-lg text-dark-primary tabular-nums mt-gutter-xs">0</div>
+        </div>
+      </div>
+
+      <!-- Live Vessels Table -->
+      <div class="bg-dark-surface-container border border-dark-outline-variant rounded-lg overflow-hidden">
+        <div class="px-gutter-lg py-gutter-md border-b border-dark-outline-variant flex items-center justify-between">
+          <h2 class="font-headline text-headline-md text-dark-on-surface">Latest Vessel Telemetry (<span class="font-mono text-mono-sm text-dark-primary">GET /api/vessels</span>)</h2>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-dark-surface-container-low border-b border-dark-outline-variant font-label text-label-sm text-dark-on-surface-variant uppercase">
+                <th class="px-gutter-lg py-gutter-md">vessel_id</th>
+                <th class="px-gutter-lg py-gutter-md">lat / lng</th>
+                <th class="px-gutter-lg py-gutter-md">speed_knots</th>
+                <th class="px-gutter-lg py-gutter-md">in_protected_zone</th>
+                <th class="px-gutter-lg py-gutter-md">zone_id</th>
+                <th class="px-gutter-lg py-gutter-md">severity</th>
+                <th class="px-gutter-lg py-gutter-md">timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="vessels-table-body" class="divide-y divide-dark-outline-variant font-mono text-mono-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Alerts History Table -->
+      <div class="bg-dark-surface-container border border-dark-outline-variant rounded-lg overflow-hidden">
+        <div class="px-gutter-lg py-gutter-md border-b border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+          <h2 class="font-headline text-headline-md text-dark-on-surface">Alerts Log (<span class="font-mono text-mono-sm text-dark-primary">GET /api/alerts</span>)</h2>
+          <div class="flex items-center gap-gutter-sm">
+            <input id="history-search" type="search" placeholder="Filter vessel_id or zone_name..." class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded px-gutter-md py-gutter-xs text-body-sm text-dark-on-surface placeholder:text-dark-outline">
+            <select id="history-severity-filter" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded px-gutter-sm py-gutter-xs text-body-sm text-dark-on-surface">
+              <option value="all">All Severities</option>
+              <option value="critical">critical</option>
+              <option value="low">low</option>
+              <option value="none">none</option>
+            </select>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-dark-surface-container-low border-b border-dark-outline-variant font-label text-label-sm text-dark-on-surface-variant uppercase">
+                <th class="px-gutter-lg py-gutter-md">id</th>
+                <th class="px-gutter-lg py-gutter-md">vessel_id</th>
+                <th class="px-gutter-lg py-gutter-md">zone_name</th>
+                <th class="px-gutter-lg py-gutter-md">lat / lng</th>
+                <th class="px-gutter-lg py-gutter-md">speed_knots</th>
+                <th class="px-gutter-lg py-gutter-md">severity</th>
+                <th class="px-gutter-lg py-gutter-md">created_at</th>
+              </tr>
+            </thead>
+            <tbody id="alerts-history-body" class="divide-y divide-dark-outline-variant font-mono text-mono-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: SIMULATE TRACKING POINT (POST /api/tracking) -->
+  <dialog id="sim-tracking-modal" class="bg-dark-surface-container border border-dark-outline-variant rounded-lg p-0 max-w-lg w-full text-dark-on-surface shadow-2xl">
+    <div class="px-gutter-xl py-gutter-lg border-b border-dark-outline-variant flex items-center justify-between">
+      <div>
+        <h2 class="font-headline text-headline-md text-dark-on-surface">Simulate Tracking Point</h2>
+        <p class="font-mono text-mono-sm text-dark-on-surface-variant">POST /api/tracking</p>
+      </div>
+      <button id="close-sim-modal-btn" type="button" aria-label="Close modal" class="text-dark-on-surface-variant hover:text-dark-on-surface">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">close</span>
+      </button>
+    </div>
+
+    <form id="sim-tracking-form" class="p-gutter-xl flex flex-col gap-gutter-md">
+      <div class="flex flex-wrap gap-gutter-xs">
+        <button type="button" data-preset="cap-ghir" class="sim-preset-btn px-gutter-sm py-gutter-xs rounded bg-critical-container text-on-critical-container font-label text-label-sm">Preset: Cap Ghir Fishing (Critical)</button>
+        <button type="button" data-preset="agadir-bay" class="sim-preset-btn px-gutter-sm py-gutter-xs rounded bg-warning-container text-on-warning-container font-label text-label-sm">Preset: Agadir Bay Transit (Low)</button>
+        <button type="button" data-preset="offshore" class="sim-preset-btn px-gutter-sm py-gutter-xs rounded bg-nominal-container text-on-nominal-container font-label text-label-sm">Preset: Offshore (None)</button>
+      </div>
+
+      <label class="flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-sm text-dark-on-surface-variant">vessel_id</span>
+        <input id="sim-vessel-id" type="text" required value="VSL-MA-204" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface">
+      </label>
+
+      <div class="grid grid-cols-2 gap-gutter-md">
+        <label class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-dark-on-surface-variant">lat (Latitude)</span>
+          <input id="sim-lat" type="number" step="0.0001" required value="30.6020" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface">
+        </label>
+        <label class="flex flex-col gap-gutter-xs">
+          <span class="font-label text-label-sm text-dark-on-surface-variant">lng (Longitude)</span>
+          <input id="sim-lng" type="number" step="0.0001" required value="-9.8850" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface">
+        </label>
+      </div>
+
+      <label class="flex flex-col gap-gutter-xs">
+        <span class="font-label text-label-sm text-dark-on-surface-variant">speed_knots</span>
+        <input id="sim-speed" type="number" step="0.1" min="0" required value="3.2" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded px-gutter-md py-gutter-sm font-mono text-mono-sm text-dark-on-surface">
+      </label>
+
+      <div class="flex justify-end gap-gutter-sm pt-gutter-sm">
+        <button type="submit" class="px-gutter-lg py-gutter-sm rounded bg-dark-primary text-dark-on-primary font-label text-label-lg hover:opacity-90">
+          Send Tracking Point
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- STATUS TOAST -->
+  <div id="status-toast" hidden role="status" class="fixed bottom-gutter-xl left-1/2 -translate-x-1/2 z-50 bg-dark-surface-container-highest border border-dark-primary text-dark-on-surface px-gutter-lg py-gutter-sm rounded-lg shadow-2xl font-label text-label-sm flex items-center gap-gutter-sm">
+    <span class="material-symbols-outlined text-dark-primary text-title-md" aria-hidden="true">info</span>
+    <span id="status-toast-text">Ready</span>
+  </div>
+
+  <script src="js/app.js"></script>
+
+
+</body></html>

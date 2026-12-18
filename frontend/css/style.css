@@ -1,0 +1,47 @@
+/* Marine Guard — Coastal Surveillance Custom Styles */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #0f1416;
+  color: #dfe3e6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+dialog::backdrop {
+  background: rgba(10, 15, 17, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0f11;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3e484d;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #556065;
+}

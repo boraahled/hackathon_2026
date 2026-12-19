@@ -33,5 +33,19 @@
         "lng": -9.642,
         "speed_knots": 1.4,
         "timestamp": "2026-04-15T10:04:00Z"
+    },
+    {
+        "vessel_id": "MA-104",
+        "lat": 30.300,
+        "lng": -9.700,
+        "speed_knots": 2.4,
+        "timestamp": "2026-04-15T10:05:00Z"
+    },
+    {
+        "vessel_id": "MA-104",
+        "lat": 30.120,
+        "lng": -9.760,
+        "speed_knots": 1.9,
+        "timestamp": "2026-04-15T10:06:00Z"
     }
 ]

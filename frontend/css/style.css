@@ -22,9 +22,29 @@ body {
   display: none !important;
 }
 
+/* Modal centering & closed-state safety */
+dialog:not([open]) {
+  display: none;
+}
+
+dialog[open] {
+  margin: auto;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
 dialog::backdrop {
   background: rgba(10, 15, 17, 0.78);
   backdrop-filter: blur(4px);
+}
+
+/* Keep inspector & popover inside map viewport on narrow screens */
+#vessel-inspector {
+  max-width: calc(100% - 2rem);
+}
+
+#zone-popover {
+  max-width: calc(100% - 2rem);
 }
 
 /* Subtle dark scrollbars */

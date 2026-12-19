@@ -7,6 +7,7 @@
 const API_BASE_URL = 'http://127.0.0.1:5000';
 const FETCH_TIMEOUT_MS = 2000;
 const POLL_INTERVAL_MS = 2500;
+const MAX_TRAIL_POINTS = 12;
 
 (function () {
   'use strict';
@@ -15,14 +16,16 @@ const POLL_INTERVAL_MS = 2500;
   let zones = [];
   let alerts = [];
   let vessels = [];
+  const vesselTrails = new Map();
   let isOfflineFallback = false;
   let pollingEnabled = true;
   let pollTimer = null;
   let currentAlertFilter = 'all';
   let selectedVesselId = null;
 
-  // Map Viewport (Centered on Agadir Coast, Morocco)
-  const AGADIR_CENTER = { lat: 30.40, lng: -9.75 };
+  // Map Viewport (Centered to frame all 5 Agadir Coast zones: 30.04°N -> 30.66°N)
+  const AGADIR_CENTER = { lat: 30.35, lng: -9.76 };
+  const BASE_SCALE = 760;
   let panX = 0;
   let panY = 0;
   let zoomFactor = 1.0;
@@ -48,7 +51,7 @@ const POLL_INTERVAL_MS = 2500;
 
   function formatSpecies(species) {
     if (Array.isArray(species)) {
-      return species.length ? species.map(escapeHtml).join('، ') : '--';
+      return species.length ? species.map(escapeHtml).join(', ') : '--';
     }
     return species ? escapeHtml(species) : '--';
   }
@@ -82,6 +85,29 @@ const POLL_INTERVAL_MS = 2500;
     return 'bg-nominal-container text-on-nominal-container';
   }
 
+  function getAlertReason(item) {
+    if (item && item.reason) return String(item.reason);
+    const sev = normalizeSeverity(item && item.severity);
+    if (sev === 'critical') return 'Speed below zone threshold inside active protected zone';
+    if (sev === 'low') return 'Transit inside protected zone above fishing speed';
+    return 'Outside active protected zones';
+  }
+
+  function recordVesselTrail(v) {
+    if (!v || !v.vessel_id) return;
+    const lat = Number(v.lat);
+    const lng = Number(v.lng);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+
+    const trail = vesselTrails.get(v.vessel_id) || [];
+    const last = trail[trail.length - 1];
+    if (!last || Math.abs(last.lat - lat) > 1e-6 || Math.abs(last.lng - lng) > 1e-6) {
+      trail.push({ lat, lng, severity: normalizeSeverity(v.severity) });
+      if (trail.length > MAX_TRAIL_POINTS) trail.shift();
+      vesselTrails.set(v.vessel_id, trail);
+    }
+  }
+
   function showToast(msg) {
     const toast = byId('status-toast');
     setText('status-toast-text', msg);
@@ -92,7 +118,6 @@ const POLL_INTERVAL_MS = 2500;
   }
 
   function updateConnectionBadge(state) {
-    // state: 'online' | 'partial' | 'offline'
     const isOffline = state === 'offline';
     const isPartial = state === 'partial';
     isOfflineFallback = isOffline || isPartial;
@@ -153,7 +178,8 @@ const POLL_INTERVAL_MS = 2500;
           timestamp: a.timestamp || a.created_at || new Date().toISOString(),
           in_protected_zone: true,
           zone_id: a.zone_id,
-          severity: normalizeSeverity(a.severity)
+          severity: normalizeSeverity(a.severity),
+          reason: a.reason || ''
         });
       }
     }
@@ -161,12 +187,13 @@ const POLL_INTERVAL_MS = 2500;
       map.set('VSL-MA-901', {
         vessel_id: 'VSL-MA-901',
         lat: 30.445,
-        lng: -9.875,
+        lng: -9.96,
         speed_knots: 11.4,
         timestamp: new Date().toISOString(),
         in_protected_zone: false,
         zone_id: null,
-        severity: 'none'
+        severity: 'none',
+        reason: 'Outside active protected zones'
       });
     }
     return Array.from(map.values());
@@ -209,6 +236,8 @@ const POLL_INTERVAL_MS = 2500;
       }
     }
 
+    vessels.forEach(recordVesselTrail);
+
     if (alertsOk && vesselsOk) {
       updateConnectionBadge('online');
     } else if (alertsOk || vesselsOk) {
@@ -234,15 +263,18 @@ const POLL_INTERVAL_MS = 2500;
       showToast(`Tracking point sent for ${payload.vessel_id}`);
       await syncLiveState();
     } catch (_err) {
-      // Offline simulation fallback aligned with backend (< max_speed_knots & active window)
       const existing = vessels.find(v => v.vessel_id === payload.vessel_id);
       const matchedZone = zones.find(
         z => isDateActiveForZone(z, payload.timestamp) && pointInPolygon(payload.lat, payload.lng, z.polygon)
       );
       const maxSpeed = matchedZone ? Number(matchedZone.max_speed_knots ?? 4.0) : 4.0;
-      const sev = matchedZone
-        ? (Number(payload.speed_knots) < maxSpeed ? 'critical' : 'low')
-        : 'none';
+      const isCritical = !!matchedZone && Number(payload.speed_knots) < maxSpeed;
+      const sev = matchedZone ? (isCritical ? 'critical' : 'low') : 'none';
+      const reason = matchedZone
+        ? (isCritical
+          ? `Speed ${Number(payload.speed_knots).toFixed(1)} kts < ${maxSpeed.toFixed(1)} kts in ${matchedZone.id}`
+          : `Transit inside ${matchedZone.id} (${Number(payload.speed_knots).toFixed(1)} kts)`)
+        : 'Outside active protected zones';
 
       const updatedVessel = {
         vessel_id: payload.vessel_id,
@@ -252,12 +284,14 @@ const POLL_INTERVAL_MS = 2500;
         timestamp: payload.timestamp,
         in_protected_zone: !!matchedZone,
         zone_id: matchedZone ? matchedZone.id : null,
-        severity: sev
+        severity: sev,
+        reason
       };
       if (existing) Object.assign(existing, updatedVessel);
       else vessels.unshift(updatedVessel);
+      recordVesselTrail(updatedVessel);
 
-      if (matchedZone && sev === 'critical') {
+      if (matchedZone && isCritical) {
         alerts.unshift({
           id: `ALT-LOC-${Date.now().toString().slice(-4)}`,
           vessel_id: payload.vessel_id,
@@ -267,6 +301,7 @@ const POLL_INTERVAL_MS = 2500;
           lng: Number(payload.lng),
           speed_knots: Number(payload.speed_knots),
           severity: sev,
+          reason,
           timestamp: payload.timestamp,
           created_at: new Date().toISOString()
         });
@@ -284,11 +319,13 @@ const POLL_INTERVAL_MS = 2500;
       await fetchWithTimeout(`${API_BASE_URL}/api/reset`, { method: 'POST' });
       alerts = [];
       vessels = [];
+      vesselTrails.clear();
       selectedVesselId = null;
       showToast('Backend alerts reset.');
       await syncLiveState();
     } catch (_err) {
       alerts = [];
+      vesselTrails.clear();
       renderAll();
       showToast('Alerts cleared locally (Offline mode).');
     }
@@ -308,12 +345,19 @@ const POLL_INTERVAL_MS = 2500;
     return inside;
   }
 
+  function getPolygonCentroid(polygon) {
+    if (!Array.isArray(polygon) || !polygon.length) return { lat: AGADIR_CENTER.lat, lng: AGADIR_CENTER.lng };
+    const lat = polygon.reduce((s, pt) => s + Number(pt[0]), 0) / polygon.length;
+    const lng = polygon.reduce((s, pt) => s + Number(pt[1]), 0) / polygon.length;
+    return { lat, lng };
+  }
+
   // --- Canvas Maritime Chart Renderer ---
   const canvas = byId('marine-canvas');
   const ctx = canvas ? canvas.getContext('2d') : null;
 
   function latLngToXY(lat, lng) {
-    const scale = 920 * zoomFactor;
+    const scale = BASE_SCALE * zoomFactor;
     const cx = (canvas ? canvas.width : 0) / 2 + panX;
     const cy = (canvas ? canvas.height : 0) / 2 + panY;
     const x = cx + (lng - AGADIR_CENTER.lng) * scale * Math.cos(AGADIR_CENTER.lat * Math.PI / 180);
@@ -322,7 +366,7 @@ const POLL_INTERVAL_MS = 2500;
   }
 
   function xyToLatLng(x, y) {
-    const scale = 920 * zoomFactor;
+    const scale = BASE_SCALE * zoomFactor;
     const cx = (canvas ? canvas.width : 0) / 2 + panX;
     const cy = (canvas ? canvas.height : 0) / 2 + panY;
     const lat = AGADIR_CENTER.lat - (y - cy) / scale;
@@ -415,11 +459,41 @@ const POLL_INTERVAL_MS = 2500;
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const labelPos = latLngToXY(z.polygon[0][0], z.polygon[0][1]);
+        // Draw zone label at polygon centroid with subtle backdrop to prevent overlap
+        const centroid = getPolygonCentroid(z.polygon);
+        const labelPos = latLngToXY(centroid.lat, centroid.lng);
+        const labelText = String(z.name || z.id || '');
+        ctx.font = '600 10px "Geist", sans-serif';
+        const textWidth = ctx.measureText(labelText).width;
+        const boxX = labelPos.x - textWidth / 2 - 5;
+        const boxY = labelPos.y - 8;
+        ctx.fillStyle = 'rgba(10, 15, 17, 0.78)';
+        ctx.fillRect(boxX, boxY, textWidth + 10, 16);
         ctx.fillStyle = '#DFE3E6';
-        ctx.font = '600 11px "Geist", sans-serif';
-        ctx.fillText(String(z.name || z.id || ''), labelPos.x + 6, labelPos.y + 14);
+        ctx.textAlign = 'center';
+        ctx.fillText(labelText, labelPos.x, labelPos.y + 3);
+        ctx.textAlign = 'left';
       }
+    }
+
+    // Vessel Movement Trails
+    for (const v of vessels) {
+      const trail = vesselTrails.get(v.vessel_id);
+      if (!trail || trail.length < 2) continue;
+      const sev = normalizeSeverity(v.severity);
+      ctx.beginPath();
+      trail.forEach((pt, idx) => {
+        const p = latLngToXY(pt.lat, pt.lng);
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.strokeStyle = sev === 'critical'
+        ? 'rgba(239, 68, 68, 0.65)'
+        : sev === 'low'
+          ? 'rgba(245, 158, 11, 0.65)'
+          : 'rgba(16, 185, 129, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
 
     // Vessels
@@ -491,6 +565,7 @@ const POLL_INTERVAL_MS = 2500;
           <span class="px-gutter-sm py-0.5 rounded-sm font-label text-label-sm ${severityBadgeClass(a.severity)}">${severityDisplayLabel(a.severity)}</span>
         </header>
         <p class="text-body-sm text-dark-on-surface-variant">${escapeHtml(a.zone_name)} · ${Number(a.speed_knots ?? 0).toFixed(1)} kts</p>
+        <p class="text-body-sm text-dark-on-surface/80">${escapeHtml(getAlertReason(a))}</p>
         <div class="flex items-center justify-between gap-gutter-xs pt-gutter-xs border-t border-dark-outline-variant/60 mt-gutter-xs">
           <span class="font-mono text-mono-sm text-dark-primary tabular-nums">${Number(a.lat).toFixed(3)}, ${Number(a.lng).toFixed(3)}</span>
           <button type="button" data-locate-vessel="${escapeHtml(a.vessel_id)}" class="px-gutter-sm py-gutter-xs rounded bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm hover:bg-dark-surface-bright">
@@ -513,6 +588,7 @@ const POLL_INTERVAL_MS = 2500;
     setText('insp-in-zone', v.in_protected_zone ? 'Yes' : 'No');
     setText('insp-coords', `${Number(v.lat).toFixed(4)}, ${Number(v.lng).toFixed(4)}`);
     setText('insp-zone-id', v.zone_id || 'Outside protected zones');
+    setText('insp-reason', getAlertReason(v));
 
     const badge = byId('insp-severity-badge');
     if (badge) {
@@ -627,7 +703,7 @@ const POLL_INTERVAL_MS = 2500;
 
   function focusLatLng(lat, lng, targetZoom = 1.35) {
     zoomFactor = targetZoom;
-    const scale = 920 * zoomFactor;
+    const scale = BASE_SCALE * zoomFactor;
     panX = -(lng - AGADIR_CENTER.lng) * scale * Math.cos(AGADIR_CENTER.lat * Math.PI / 180);
     panY = (lat - AGADIR_CENTER.lat) * scale;
     drawMap();
@@ -742,7 +818,7 @@ const POLL_INTERVAL_MS = 2500;
         if (hitZone) {
           setText('zp-name', hitZone.name || hitZone.id);
           setText('zp-id', hitZone.id || '');
-          setText('zp-species', `Species: ${Array.isArray(hitZone.species_protected) ? hitZone.species_protected.join('، ') : (hitZone.species_protected || '--')}`);
+          setText('zp-species', `Species: ${Array.isArray(hitZone.species_protected) ? hitZone.species_protected.join(', ') : (hitZone.species_protected || '--')}`);
           setText('zp-window', `Active: ${hitZone.active_from} to ${hitZone.active_to}`);
           setText('zp-speed', `Max Speed: ${hitZone.max_speed_knots} kts`);
           zp.style.left = Math.min(Math.max(16, x + 12), Math.max(16, canvas.width - 304)) + 'px';
@@ -814,22 +890,21 @@ const POLL_INTERVAL_MS = 2500;
         switchTab('map');
         selectedVesselId = v.vessel_id;
         renderInspector();
-        focusLatLng(Number(v.lat), Number(v.lng), 1.45);
+        focusLatLng(Number(v.lat), Number(v.lng), 1.35);
       }
     }
     const zBtn = e.target.closest('[data-locate-zone]');
     if (zBtn) {
       const z = zones.find(x => x.id === zBtn.dataset.locateZone);
       if (z && Array.isArray(z.polygon) && z.polygon.length) {
-        const cLat = z.polygon.reduce((s, p) => s + p[0], 0) / z.polygon.length;
-        const cLng = z.polygon.reduce((s, p) => s + p[1], 0) / z.polygon.length;
+        const centroid = getPolygonCentroid(z.polygon);
         switchTab('map');
-        focusLatLng(cLat, cLng, 1.35);
+        focusLatLng(centroid.lat, centroid.lng, 1.35);
       }
     }
   });
 
-  // Simulation Modal (POST /api/tracking)
+  // Simulation Modal (POST /api/tracking) — Aligned with the 5 French Agadir zones
   const simModal = byId('sim-tracking-modal');
   const openSimBtn = byId('open-sim-modal-btn');
   if (openSimBtn && simModal) openSimBtn.addEventListener('click', () => simModal.showModal());
@@ -853,13 +928,13 @@ const POLL_INTERVAL_MS = 2500;
         spdEl.value = '3.2';
       } else if (p === 'agadir-bay') {
         vEl.value = 'VSL-ES-089';
-        latEl.value = '30.3820';
-        lngEl.value = '-9.6380';
-        spdEl.value = '2.1';
+        latEl.value = '30.3950';
+        lngEl.value = '-9.6850';
+        spdEl.value = '6.2';
       } else {
         vEl.value = 'VSL-MA-901';
         latEl.value = '30.4450';
-        lngEl.value = '-9.8750';
+        lngEl.value = '-9.9600';
         spdEl.value = '11.4';
       }
     });

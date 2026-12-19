@@ -1,4 +1,3 @@
-# cat <<'EOF' > marine-guard/backend/app.py
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -48,7 +47,7 @@ def point_in_polygon(lat, lng, polygon):
 
 
 def is_date_active(zone, timestamp_str):
-    date_part = timestamp_str[:10]
+    date_part = str(timestamp_str or "")[:10]
     start = zone.get("active_from")
     end = zone.get("active_to")
     if start and end:
@@ -81,7 +80,7 @@ def get_vessels():
 @app.post("/api/tracking")
 def track_vessel():
     payload = request.get_json(silent=True) or {}
-    vessel_id = str(payload.get("vessel_id", "UNKNOWN")).strip()
+    vessel_id = str(payload.get("vessel_id", "UNKNOWN")).strip() or "UNKNOWN"
 
     try:
         lat = float(payload["lat"])
@@ -101,23 +100,27 @@ def track_vessel():
             break
 
     severity = "none"
+    reason = "Outside active protected zones"
     alert_created = False
     alert_record = None
 
     if matched_zone:
         max_speed = float(matched_zone.get("max_speed_knots", 4.0))
+        zone_code = matched_zone["id"]
         if speed_knots < max_speed:
             severity = "critical"
+            reason = f"Speed {speed_knots:.1f} kts < {max_speed:.1f} kts inside {zone_code}"
             alerts = load_json(ALERTS_FILE, [])
             alert_record = {
                 "id": f"ALT-{len(alerts) + 1:04d}",
                 "vessel_id": vessel_id,
-                "zone_id": matched_zone["id"],
+                "zone_id": zone_code,
                 "zone_name": matched_zone["name"],
                 "lat": lat,
                 "lng": lng,
                 "speed_knots": speed_knots,
                 "severity": severity,
+                "reason": reason,
                 "timestamp": timestamp,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
@@ -126,6 +129,7 @@ def track_vessel():
             alert_created = True
         else:
             severity = "low"
+            reason = f"Transit inside {zone_code} ({speed_knots:.1f} kts >= {max_speed:.1f} kts)"
 
     vessel_state = {
         "vessel_id": vessel_id,
@@ -136,6 +140,7 @@ def track_vessel():
         "in_protected_zone": matched_zone is not None,
         "zone_id": matched_zone["id"] if matched_zone else None,
         "severity": severity,
+        "reason": reason,
     }
     latest_vessels[vessel_id] = vessel_state
 
@@ -147,16 +152,22 @@ def track_vessel():
         }
     ), 201 if alert_created else 200
 
+
 @app.get("/")
 def index():
-    return jsonify({"service": "marine-guard", "routes": ["/health", "/api/zones", "/api/alerts", "/api/vessels", "/api/tracking"]})
+    return jsonify(
+        {
+            "service": "marine-guard",
+            "routes": ["/health", "/api/zones", "/api/alerts", "/api/vessels", "/api/tracking"],
+        }
+    )
+
 
 @app.post("/api/reset")
 def reset_alerts():
     save_json(ALERTS_FILE, [])
     latest_vessels.clear()
     return jsonify({"status": "reset"})
-
 
 
 if __name__ == "__main__":
